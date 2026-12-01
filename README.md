@@ -77,3 +77,25 @@ npm run dev
 - 每个业务模块的领域逻辑位于 `backend/app/services/`。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 路线—观测关系与联动核查
+
+巡护路线和物种观测共用一份**路线—观测关系版本**（`app/services/relation_service.py`），
+看板分组与路线明细按同一关系口径计算：
+
+- 关系版本是一份完整的 `观测ID → 路线ID` 映射，一条观测只归属一条路线；
+  跨路线移入只改变归属，不会同时计在原片区和新片区。
+- 联动看板（`/api/cross/dashboard`）与路线明细（`/api/cross/route/{id}/observations`）
+  使用同一份关系解析，仍按观测条数从多到少排序；已废止路线保留历史归属，
+  可按原线路取得历史观测。
+- 看板分组接口 `/api/cross/route/{id}/observation-board` 一次返回分组与明细，
+  可直接传 `?version=N` 与某次核查对齐版本。
+- **地点补正**（`/api/cross/corrections`）默认只登记为「待确认」，不改变任何
+  已打开核查的关系；确认后才生成新的关系版本。
+- **联动核查**（`/api/cross/checks`）打开时固定当前关系版本并冻结明细；
+  中断后继续沿用本轮快照；确认补正后核查转为「待补核」，在原任务上
+  `supplement` 追加一轮按新地点的快照，原审核记录不删除。
+- 物种观测的「审核记录」动作可带 `check_id` / `check_revision`，在观测上记录
+  采用的核查、快照轮次与关系版本；补正确认前审核可以生效，确认后原审核不再
+  自动成立，观测转入待补核。
+- 历史接口 `/api/cross/route/{id}/observations` 不传 `version` 时行为不变。

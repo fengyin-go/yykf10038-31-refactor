@@ -29,10 +29,11 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  context: { check_id?: number; check_revision?: number; operator?: string; remark?: string } = {},
 ): Promise<ActionResult> {
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, ...context }),
   })
   return await response.json()
 }
@@ -83,5 +84,68 @@ export async function loadRouteIllegalClues(routeId: number): Promise<any> {
 export async function loadReportSummary(reportId: number): Promise<any> {
   const response = await request(`/api/cross/report/${reportId}/summary`)
   if (!response.ok) throw new Error('报告汇总加载失败')
+  return await response.json()
+}
+
+// --- 关系版本 / 地点补正 / 联动核查 ---
+
+export async function loadRelationVersions(): Promise<any> {
+  const response = await request('/api/cross/relations/versions')
+  if (!response.ok) throw new Error('关系版本读取失败')
+  return await response.json()
+}
+
+export async function loadRouteObservationBoard(routeId: number, version?: number): Promise<any> {
+  const suffix = version == null ? '' : `?version=${version}`
+  const response = await request(`/api/cross/route/${routeId}/observation-board${suffix}`)
+  if (!response.ok) throw new Error('路线观测分组加载失败')
+  return await response.json()
+}
+
+export async function submitLocationCorrection(payload: Record<string, unknown>): Promise<any> {
+  const response = await request('/api/cross/corrections', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return await response.json()
+}
+
+export async function confirmLocationCorrection(
+  correctionId: number,
+  payload: Record<string, unknown> = {},
+): Promise<any> {
+  const response = await request(`/api/cross/corrections/${correctionId}/confirm`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return await response.json()
+}
+
+export async function openCheck(payload: Record<string, unknown>): Promise<any> {
+  const response = await request('/api/cross/checks', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return await response.json()
+}
+
+export async function loadChecks(params: Record<string, string | number> = {}): Promise<any> {
+  const query = new URLSearchParams(
+    Object.entries(params).map(([key, value]) => [key, String(value)]),
+  ).toString()
+  const response = await request(`/api/cross/checks?${query}`)
+  if (!response.ok) throw new Error('联动核查读取失败')
+  return await response.json()
+}
+
+export async function runCheckAction(
+  checkId: number,
+  action: 'interrupt' | 'resume' | 'supplement' | 'audit',
+  payload: Record<string, unknown> = {},
+): Promise<any> {
+  const response = await request(`/api/cross/checks/${checkId}/${action}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
   return await response.json()
 }

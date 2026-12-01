@@ -14,6 +14,13 @@ from app.services import service_for
 router = APIRouter(prefix="/api", tags=["业务资源"])
 
 
+class ActionContextPayload(ActionPayload):
+    """动作载荷：审核记录可附带所采用的联动核查与快照轮次。"""
+    check_id: int | None = None
+    check_revision: int | None = None
+    operator: str = ""
+
+
 def require_service(module: str):
     service = service_for(module)
     if service is None:
@@ -92,7 +99,14 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 
 
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
-def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
+def run_action(module: str, entry_id: int, payload: ActionContextPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
+    entry, message = service.run_action(
+        entry_id,
+        payload.action.strip(),
+        check_id=payload.check_id,
+        check_revision=payload.check_revision,
+        operator=payload.operator,
+        remark=payload.remark,
+    )
     return ActionResult(ok=entry is not None, message=message, entry=entry)

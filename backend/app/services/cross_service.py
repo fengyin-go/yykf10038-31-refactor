@@ -13,16 +13,76 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.services import relation_service
+from app.services.relation_service import region_of
 from app.store import store
 
 
-def route_observations(route_id: int) -> tuple[list[dict[str, Any]], str]:
-    """查询指定巡护路线上报的物种观测记录。"""
+def route_observations(
+    route_id: int, version: int | None = None
+) -> tuple[list[dict[str, Any]], str]:
+    """查询指定巡护路线上报的物种观测记录。
+
+    默认按"当前生效关系版本"解析；显式传入 ``version`` 时严格按该版本返回，
+    供核查核对时与看板分组使用同一份关系。历史路线（含已废止路线）只要在
+    关系版本中仍保留归属，就能按原线路取得历史观测。
+    """
     route = store.find("patrol_route", route_id)
     if route is None:
         return [], f"路线 {route_id} 不存在"
-    records = store.cross_linked("patrol_route", route_id, "observation", "linked_route_id")
+    records = relation_service.observations_for_route(route_id, version)
     return records, f"路线「{route.get('路线名称')}」关联 {len(records)} 条观测记录"
+
+
+def route_observation_board(
+    route_id: int, version: int | None = None
+) -> tuple[dict[str, Any], str]:
+    """按片区分组某条路线的观测，与路线明细同源同版本。
+
+    返回结构同时包含 ``groups``（看板分组）和 ``observations``（路线明细），
+    两者都由同一个关系版本一次性算出，跨路线移入的观测只会出现在一个片区。
+    """
+    route = store.find("patrol_route", route_id)
+    if route is None:
+        return {}, f"路线 {route_id} 不存在"
+    resolved_version = (
+        relation_service.relation_registry.current_version()
+        if version is None
+        else int(version)
+    )
+    relation_service.version_info(resolved_version)
+    records = relation_service.observations_for_route(route_id, resolved_version)
+    # 分组口径与联动核查快照一致：按"关系所属路线"的覆盖片区，
+    # 而不是观测文本里的地点——地点文本可能仍写着待补正前的旧片区。
+    route_region = region_of(route.get("覆盖区域") or route.get("路线名称"))
+    groups: dict[str, dict[str, Any]] = {}
+    for row in records:
+        group = groups.setdefault(route_region, {
+            "region": route_region,
+            "route_id": int(route_id),
+            "route_name": route.get("路线名称"),
+            "route_status": route.get("status"),
+            "count": 0,
+            "observation_ids": [],
+        })
+        group["count"] += 1
+        group["observation_ids"].append(int(row.get("id", 0)))
+    ordered = sorted(
+        groups.values(), key=lambda item: (-item["count"], item["region"])
+    )
+    payload = {
+        "route_id": int(route_id),
+        "route_name": route.get("路线名称"),
+        "route_status": route.get("status"),
+        "relation_version": resolved_version,
+        "groups": ordered,
+        "observations": records,
+        "observation_count": len(records),
+    }
+    return payload, (
+        f"路线「{route.get('路线名称')}」按关系版本 {resolved_version} "
+        f"分组 {len(ordered)} 个片区、{len(records)} 条观测"
+    )
 
 
 def route_illegal_clues(route_id: int) -> tuple[list[dict[str, Any]], str]:
@@ -182,15 +242,14 @@ def cross_dashboard() -> dict[str, Any]:
     incident_rows = store.rows("incident")
     camera_rows = store.rows("camera_trap")
     
-    # 路线-观测联动密度
+    # 路线-观测联动密度：与路线明细共用同一份关系解析，一条观测只归属一条路线。
     route_obs_density: list[dict[str, Any]] = []
     for route in route_rows:
-        linked_obs = store.cross_linked(
-            "patrol_route", route.get("id"), "observation", "linked_route_id"
-        )
+        linked_obs = relation_service.observations_for_route(route.get("id"))
         route_obs_density.append({
             "route_name": route.get("路线名称"),
             "route_status": route.get("status"),
+            "region": region_of(route.get("覆盖区域") or route.get("路线名称")),
             "linked_observations": len(linked_obs),
         })
     
